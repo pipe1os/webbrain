@@ -8,6 +8,7 @@ export class CDPClient {
   constructor() {
     this.sessions = new Map(); // tabId -> debugger session
     this.eventHandlers = new Map(); // tabId -> { eventName -> [handlers] }
+    this.listenersRegistered = false;
   }
 
   /**
@@ -28,20 +29,26 @@ export class CDPClient {
         const session = { tabId, attached: true };
         this.sessions.set(tabId, session);
 
-        chrome.debugger.onEvent.addListener((source, method, params) => {
-          if (source.tabId !== tabId) return;
-          const handlers = this.eventHandlers.get(tabId)?.[method];
-          if (handlers) {
-            handlers.forEach(h => h(params));
-          }
-        });
+        if (!this.listenersRegistered) {
+          chrome.debugger.onEvent.addListener((source, method, params) => {
+            const eventTabId = source.tabId;
+            if (!eventTabId || !this.sessions.has(eventTabId)) return;
+            const handlers = this.eventHandlers.get(eventTabId)?.[method];
+            if (handlers) {
+              handlers.forEach(h => h(params));
+            }
+          });
 
-        chrome.debugger.onDetach.addListener((source, reason) => {
-          if (source.tabId === tabId) {
-            this.sessions.delete(tabId);
-            this.eventHandlers.delete(tabId);
-          }
-        });
+          chrome.debugger.onDetach.addListener((source, reason) => {
+            const detachTabId = source.tabId;
+            if (detachTabId) {
+              this.sessions.delete(detachTabId);
+              this.eventHandlers.delete(detachTabId);
+            }
+          });
+
+          this.listenersRegistered = true;
+        }
 
         resolve(session);
       });

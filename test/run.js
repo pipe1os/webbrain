@@ -1832,6 +1832,33 @@ test('probeLocalFile uses a detached isolated input for validation', async () =>
   assert.equal(commands.some(c => c.method === 'DOM.resolveNode'), false);
 });
 
+test('CDPClient listener leak prevention', async () => {
+  let eventListenerCount = 0;
+  let detachListenerCount = 0;
+
+  global.chrome = {
+    runtime: { lastError: null },
+    debugger: {
+      onEvent: { addListener: () => { eventListenerCount++; } },
+      onDetach: { addListener: () => { detachListenerCount++; } },
+      attach: (target, version, cb) => cb(),
+      sendCommand: (target, method, params, cb) => cb()
+    }
+  };
+
+  try {
+    const cdp = new CDPClient();
+    await cdp.attach(1);
+    await cdp.attach(2);
+    await cdp.attach(3);
+
+    assert.equal(eventListenerCount, 1, 'Event listener should only be attached once');
+    assert.equal(detachListenerCount, 1, 'Detach listener should only be attached once');
+  } finally {
+    delete global.chrome;
+  }
+});
+
 test('HLS implicit-IV derivation does not 32-bit-truncate the media sequence', () => {
   // RFC 8216 §5.2 implicit IV = media-sequence number as a 128-bit big-endian
   // integer. A `BigInt(seq | 0)` truncates to signed 32-bit, yielding an
